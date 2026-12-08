@@ -9,13 +9,14 @@ import android.database.sqlite.SQLiteOpenHelper;
 import com.getcapacitor.JSObject;
 
 import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
 
 final class GalleryDatabase extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "love-gallery-metadata.db";
-    private static final int DATABASE_VERSION = 1;
+    private static final int DATABASE_VERSION = 2;
     private static final String MEDIA_TABLE = "media_references";
     private static final String STATE_TABLE = "app_state";
 
@@ -34,6 +35,7 @@ final class GalleryDatabase extends SQLiteOpenHelper {
                 "file_name TEXT NOT NULL, " +
                 "caption TEXT NOT NULL, " +
                 "uri TEXT NOT NULL, " +
+                "thumbnail_uri TEXT, " +
                 "mime_type TEXT NOT NULL, " +
                 "created_at INTEGER NOT NULL, " +
                 "permission_persisted INTEGER NOT NULL)"
@@ -52,6 +54,9 @@ final class GalleryDatabase extends SQLiteOpenHelper {
     @Override
     public void onUpgrade(SQLiteDatabase database, int oldVersion, int newVersion) {
         if (oldVersion < 1) onCreate(database);
+        if (oldVersion >= 1 && oldVersion < 2) {
+            database.execSQL("ALTER TABLE " + MEDIA_TABLE + " ADD COLUMN thumbnail_uri TEXT");
+        }
     }
 
     synchronized MediaRecord insertOrGet(MediaRecord record) {
@@ -130,6 +135,14 @@ final class GalleryDatabase extends SQLiteOpenHelper {
         }
     }
 
+    synchronized void updateThumbnail(String id, String thumbnailUri) {
+        ContentValues values = new ContentValues();
+        values.put("thumbnail_uri", thumbnailUri);
+        if (getWritableDatabase().update(MEDIA_TABLE, values, "id = ?", new String[] { id }) == 0) {
+            throw new IllegalArgumentException("The selected media reference no longer exists.");
+        }
+    }
+
     synchronized MediaRecord deleteMedia(String id) {
         MediaRecord record = getMedia(id);
         if (record != null) {
@@ -171,6 +184,15 @@ final class GalleryDatabase extends SQLiteOpenHelper {
         }
     }
 
+    synchronized int countThumbnailReferences(String thumbnailUri) {
+        try (Cursor cursor = getReadableDatabase().rawQuery(
+            "SELECT COUNT(*) FROM " + MEDIA_TABLE + " WHERE thumbnail_uri = ?",
+            new String[] { thumbnailUri }
+        )) {
+            return cursor.moveToFirst() ? cursor.getInt(0) : 0;
+        }
+    }
+
     synchronized String getAppState() {
         try (Cursor cursor = getReadableDatabase().query(
             STATE_TABLE,
@@ -201,6 +223,9 @@ final class GalleryDatabase extends SQLiteOpenHelper {
             cursor.getString(cursor.getColumnIndexOrThrow("file_name")),
             cursor.getString(cursor.getColumnIndexOrThrow("caption")),
             cursor.getString(cursor.getColumnIndexOrThrow("uri")),
+            cursor.isNull(cursor.getColumnIndexOrThrow("thumbnail_uri"))
+                ? null
+                : cursor.getString(cursor.getColumnIndexOrThrow("thumbnail_uri")),
             cursor.getString(cursor.getColumnIndexOrThrow("mime_type")),
             cursor.getLong(cursor.getColumnIndexOrThrow("created_at")),
             cursor.getInt(cursor.getColumnIndexOrThrow("permission_persisted")) == 1
@@ -215,6 +240,7 @@ final class GalleryDatabase extends SQLiteOpenHelper {
         final String fileName;
         final String caption;
         final String uri;
+        String thumbnailUri;
         final String mimeType;
         final long createdAt;
         boolean permissionPersisted;
@@ -227,6 +253,7 @@ final class GalleryDatabase extends SQLiteOpenHelper {
             String fileName,
             String caption,
             String uri,
+            String thumbnailUri,
             String mimeType,
             long createdAt,
             boolean permissionPersisted
@@ -238,6 +265,7 @@ final class GalleryDatabase extends SQLiteOpenHelper {
             this.fileName = fileName;
             this.caption = caption;
             this.uri = uri;
+            this.thumbnailUri = thumbnailUri;
             this.mimeType = mimeType;
             this.createdAt = createdAt;
             this.permissionPersisted = permissionPersisted;
@@ -252,6 +280,7 @@ final class GalleryDatabase extends SQLiteOpenHelper {
             item.put("fileName", fileName);
             item.put("caption", caption);
             item.put("uri", uri);
+            item.put("thumbnailUri", thumbnailUri == null ? JSONObject.NULL : thumbnailUri);
             item.put("mimeType", mimeType);
             item.put("createdAt", createdAt);
             item.put("permissionPersisted", permissionPersisted);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Capacitor } from '@capacitor/core'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
   Add01Icon,
@@ -106,7 +107,7 @@ function ProfileAvatar({ profile, imageUrl, className = '' }) {
   return (
     <span className={`avatar ${className}`}>
       {imageUrl && !imageUnavailable
-        ? <img src={imageUrl} alt={`${profile.name} profile`} onError={() => setUnavailableImageUrl(imageUrl)} />
+        ? <img src={Capacitor.convertFileSrc(imageUrl)} alt={`${profile.name} profile`} onError={() => setUnavailableImageUrl(imageUrl)} />
         : <span aria-label={`${profile.name} initials`}>{profile.name.slice(0, 1).toUpperCase()}</span>}
     </span>
   )
@@ -114,6 +115,7 @@ function ProfileAvatar({ profile, imageUrl, className = '' }) {
 
 function MediaContent({ item, compact = false }) {
   const [unavailableUri, setUnavailableUri] = useState('')
+  const [thumbnailFailed, setThumbnailFailed] = useState(false)
   const mediaUnavailable = item.available === false || unavailableUri === item.uri
 
   if (mediaUnavailable) {
@@ -121,10 +123,22 @@ function MediaContent({ item, compact = false }) {
   }
 
   if (item.mediaType === 'video') {
+    if (compact && item.thumbnailUri && !thumbnailFailed) {
+      return (
+        <img
+          className="media-content"
+          src={Capacitor.convertFileSrc(item.thumbnailUri)}
+          alt=""
+          onError={() => setThumbnailFailed(true)}
+        />
+      )
+    }
+
     return (
       <video
         className="media-content"
-        src={item.uri}
+        src={Capacitor.convertFileSrc(item.uri)}
+        poster={item.thumbnailUri ? Capacitor.convertFileSrc(item.thumbnailUri) : undefined}
         controls={!compact}
         muted={compact}
         playsInline
@@ -143,10 +157,10 @@ function MediaContent({ item, compact = false }) {
           <span>Audio</span>
         </span>
       )
-      : <audio className="media-content" src={item.uri} controls preload="metadata" aria-label={item.caption || item.fileName} />
+      : <audio className="media-content" src={Capacitor.convertFileSrc(item.uri)} controls preload="metadata" aria-label={item.caption || item.fileName} />
   }
 
-  return <img className="media-content" src={item.uri} alt={item.caption || item.fileName} onError={() => setUnavailableUri(item.uri)} />
+  return <img className="media-content" src={Capacitor.convertFileSrc(item.uri)} alt={item.caption || item.fileName} onError={() => setUnavailableUri(item.uri)} />
 }
 
 function useVisibleVideo(videoRef, rootRef, itemId, onPlaybackError) {
@@ -200,14 +214,14 @@ function ReelVideo({ item, rootRef, muted, onPlaybackError }) {
     <video
       ref={videoRef}
       className="reel-video"
-      src={item.uri}
+      src={Capacitor.convertFileSrc(item.uri)}
       controls
       loop
       muted={muted}
       playsInline
       preload="metadata"
+      poster={item.thumbnailUri ? Capacitor.convertFileSrc(item.thumbnailUri) : undefined}
       aria-label={item.fileName}
-      onError={onPlaybackError}
       onError={onPlaybackError}
     />
   )
@@ -230,11 +244,12 @@ function FeedVideoPreview({ item, onOpen, onPlaybackError }) {
           <video
             ref={videoRef}
             className="media-content"
-            src={item.uri}
+            src={Capacitor.convertFileSrc(item.uri)}
             loop
             muted
             playsInline
             preload="metadata"
+            poster={item.thumbnailUri ? Capacitor.convertFileSrc(item.thumbnailUri) : undefined}
             aria-hidden="true"
             onError={onPlaybackError}
           />
@@ -1685,7 +1700,7 @@ function App() {
             : (
               <img
                 className="image-viewer-image"
-                src={viewingImage.uri}
+                src={Capacitor.convertFileSrc(viewingImage.uri)}
                 alt={viewingImage.caption || viewingImage.fileName}
                 onError={() => {
                   setStorageError('This original photo is unavailable. It may have been moved or access revoked.')

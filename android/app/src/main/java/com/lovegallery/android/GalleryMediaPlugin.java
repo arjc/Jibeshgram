@@ -4,7 +4,9 @@ import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
@@ -27,6 +29,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -120,11 +124,13 @@ public final class GalleryMediaPlugin extends Plugin {
                     fileName,
                     caption,
                     uri.toString(),
+                    null,
                     mimeType,
                     System.currentTimeMillis(),
                     persisted
                 );
                 GalleryDatabase.MediaRecord saved = database.insertOrGet(record);
+                ensureVideoThumbnail(saved, uri);
                 items.put(saved.toJsObject(isAccessible(uri)));
                 added++;
             }
@@ -139,7 +145,10 @@ public final class GalleryMediaPlugin extends Plugin {
         JSArray items = new JSArray();
         try {
             for (GalleryDatabase.MediaRecord record : database.getMedia()) {
-                items.put(record.toJsObject(isAccessible(Uri.parse(record.uri))));
+                Uri uri = Uri.parse(record.uri);
+                boolean available = isAccessible(uri);
+                if (available) ensureVideoThumbnail(record, uri);
+                items.put(record.toJsObject(available));
             }
             call.resolve(new JSObject().put("items", items));
         } catch (Exception error) {
@@ -263,6 +272,72 @@ public final class GalleryMediaPlugin extends Plugin {
         }
     }
 
+    private void ensureVideoThumbnail(GalleryDatabase.MediaRecord record, Uri uri) {
+        if (!"video".equals(record.mediaType) || record.thumbnailUri != null) return;
+        String thumbnailUri = createVideoThumbnail(uri, record.id);
+        if (thumbnailUri == null) return;
+        database.updateThumbnail(record.id, thumbnailUri);
+        record.thumbnailUri = thumbnailUri;
+    }
+
+    private String createVideoThumbnail(Uri uri, String mediaId) {
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        Bitmap frame = null;
+        Bitmap thumbnail = null;
+        File thumbnailFile = getVideoThumbnailFile(mediaId);
+        try {
+            File directory = thumbnailFile.getParentFile();
+            if (!directory.exists() && !directory.mkdirs()) {
+                throw new IOException("Video thumbnail storage could not be created.");
+            }
+
+            retriever.setDataSource(getContext(), uri);
+            frame = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+            if (frame == null) {
+                android.util.Log.w(TAG, "No video frame was available for a thumbnail.");
+                return null;
+            }
+
+            float scale = Math.min(1f, 360f / Math.max(frame.getWidth(), frame.getHeight()));
+            thumbnail = scale < 1f
+                ? Bitmap.createScaledBitmap(
+                    frame,
+                    Math.round(frame.getWidth() * scale),
+                    Math.round(frame.getHeight() * scale),
+                    true
+                )
+                : frame;
+
+            try (FileOutputStream output = new FileOutputStream(thumbnailFile)) {
+                if (!thumbnail.compress(Bitmap.CompressFormat.JPEG, 82, output)) {
+                    throw new IOException("Video thumbnail could not be encoded.");
+                }
+            }
+            return Uri.fromFile(thumbnailFile).toString();
+        } catch (IOException | IllegalArgumentException | IllegalStateException | SecurityException error) {
+            android.util.Log.w(TAG, "Could not generate a thumbnail for the selected video.", error);
+            if (thumbnailFile.exists() && !thumbnailFile.delete()) {
+                android.util.Log.w(TAG, "Could not remove an incomplete video thumbnail.");
+            }
+            return null;
+        } finally {
+            if (thumbnail != null && thumbnail != frame) thumbnail.recycle();
+            if (frame != null) frame.recycle();
+            try {
+                retriever.release();
+            } catch (IOException | RuntimeException error) {
+                android.util.Log.w(TAG, "Could not release the video thumbnail decoder.", error);
+            }
+        }
+    }
+
+    private File getVideoThumbnailFile(String mediaId) {
+        return new File(
+            new File(getContext().getFilesDir(), "video-thumbnails"),
+            mediaId + ".jpg"
+        );
+    }
+
     private String getDisplayName(Uri uri) {
         String fileName = null;
         try (Cursor cursor = getContext().getContentResolver().query(
@@ -295,14 +370,22 @@ public final class GalleryMediaPlugin extends Plugin {
     }
 
     private void releasePermissionIfUnused(GalleryDatabase.MediaRecord record) {
-        if (record == null || !record.permissionPersisted || database.countReferences(record.uri) > 0) return;
-        try {
-            getContext().getContentResolver().releasePersistableUriPermission(
-                Uri.parse(record.uri),
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            );
-        } catch (SecurityException error) {
-            android.util.Log.w(TAG, "Could not release an old media URI permission.", error);
+        if (record == null) return;
+        if (record.permissionPersisted && database.countReferences(record.uri) == 0) {
+            try {
+                getContext().getContentResolver().releasePersistableUriPermission(
+                    Uri.parse(record.uri),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                );
+            } catch (SecurityException error) {
+                android.util.Log.w(TAG, "Could not release an old media URI permission.", error);
+            }
+        }
+        if (record.thumbnailUri != null && database.countThumbnailReferences(record.thumbnailUri) == 0) {
+            File thumbnailFile = getVideoThumbnailFile(record.id);
+            if (thumbnailFile.exists() && !thumbnailFile.delete()) {
+                android.util.Log.w(TAG, "Could not remove a video thumbnail after deleting its reference.");
+            }
         }
     }
 }

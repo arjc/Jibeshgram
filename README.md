@@ -5,11 +5,11 @@ This is a standalone Capacitor Android app in a sibling folder to the original R
 ## Media and privacy
 
 - Add photos or videos only through the Android system photo picker. Avatar selection accepts images.
-- The app does not enumerate the device gallery, copy media into app storage, or store media in IndexedDB, localStorage, SQLite, or a cloud service. The Android manifest also does not request broad media or Internet permissions.
-- SQLite stores only collection/app metadata and the selected media's `content://` URI, MIME type, display name, caption, profile, and ordering timestamp.
+- The app does not enumerate the device gallery or copy original media into app storage. It stores generated video thumbnails in app-private storage; full media is not stored in IndexedDB, localStorage, SQLite, or a cloud service. The Android manifest also does not request broad media or Internet permissions.
+- SQLite stores collection/app metadata, the selected media's `content://` URI, MIME type, display name, caption, profile, ordering timestamp, and the thumbnail's private URI.
 - Android's URI read grant is persisted when the selected provider supports it. If access is missing, revoked, or the source item is moved/deleted, the reference is shown as unavailable; select the media again to restore access.
-- Removing an item removes only its Love Gallery reference (and releases its URI grant when no other item uses it). It never deletes the original.
-- Uninstalling this app, deleting the original media, or revoking Android's grant can make a saved reference unavailable. References and grants are device-local.
+- Removing an item removes its Love Gallery reference and generated thumbnail (and releases its URI grant when no other item uses it). It never deletes the original.
+- Uninstalling this app removes its private thumbnails. Deleting the original media or revoking Android's grant can make a saved reference unavailable. References and grants are device-local.
 
 ## Requirements
 

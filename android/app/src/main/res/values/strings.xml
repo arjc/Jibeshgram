@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Love Gallery</string>
-    <string name="title_activity_main">Love Gallery</string>
+    <string name="app_name">jibeshgram</string>
+    <string name="title_activity_main">jibeshgram</string>
     <string name="package_name">com.lovegallery.android</string>
     <string name="custom_url_scheme">com.lovegallery.android</string>
 </resources>
